@@ -60,21 +60,31 @@ namespace MapExpansions.World
         private static Texture2D _picture;
         private static Sprite _pictureSprite;
         private static readonly List<Object> Owned = new();
+        /// <summary>How often a world without a map sheet is asked again whether one was built.</summary>
+        private const float ScanInterval = 1f;
+        private static float _nextScan;
 
         public static void Tick()
         {
             if (_applied) return;
-            var built = BuildPipeline.All.Where(b => b.Root != null && b.Definition.Map != null).ToList();
-            if (built.Count == 0) return;
             if (!PlayerSingleton<MapApp>.InstanceExists || !Singleton<MapPositionUtility>.InstanceExists) return;
             try
             {
                 var app = PlayerSingleton<MapApp>.Instance;
-                _plan ??= Prepare(app, Singleton<MapPositionUtility>.Instance, built);
                 if (_plan == null)
                 {
-                    _applied = true;
-                    return;
+                    // The scan walks every built expansion and allocates a list to do it. A world whose expansions carry no
+                    // map sheet found nothing and paid for that every frame, so it is asked on an interval instead.
+                    if (Time.unscaledTime < _nextScan) return;
+                    _nextScan = Time.unscaledTime + ScanInterval;
+                    var built = BuildPipeline.All.Where(b => b.Root != null && b.Definition.Map != null).ToList();
+                    if (built.Count == 0) return;
+                    _plan = Prepare(app, Singleton<MapPositionUtility>.Instance, built);
+                    if (_plan == null)
+                    {
+                        _applied = true;
+                        return;
+                    }
                 }
                 if (!_plan.Fill.Step(FillBudgetMs)) return;
                 if (_plan.Sea == null)
@@ -98,6 +108,7 @@ namespace MapExpansions.World
         {
             _applied = false;
             _plan = null;
+            _nextScan = 0f;
             foreach (var o in Owned)
                 if (o != null) Object.Destroy(o);
             Owned.Clear();
